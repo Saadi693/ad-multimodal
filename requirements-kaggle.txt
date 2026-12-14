@@ -1,0 +1,17 @@
+# =============================================================================
+# requirements-kaggle.txt — Kaggle T4 GPU notebook (Stages 4–5)
+#
+# Do NOT reinstall torch on Kaggle: the preinstalled CUDA build matches the
+# driver. MONAI 1.6.x supports torch >= 2.8. Check with:
+#   import torch; print(torch.__version__, torch.version.cuda)
+# Then in the first notebook cell:
+#   !pip install -q -r /kaggle/input/ad-code/requirements-kaggle.txt
+#
+# ANTs / TensorFlow are NOT needed on Kaggle: preprocessing happens locally and
+# only the cached float16 .npy volumes + data/metadata/*.csv are uploaded.
+# =============================================================================
+monai==1.6.2
+nibabel==5.3.2
+nilearn==0.11.1
+shap==0.48.0
+pyyaml==6.0.2

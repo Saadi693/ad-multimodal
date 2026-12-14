@@ -1,0 +1,175 @@
+# =============================================================================
+# config.yaml — single source of truth for the AD multimodal 3D pipeline
+# Project: Explainable Multimodal 3D DL Integrating Structural MRI and APOE e4
+#          Genetic Risk for Alzheimer's Disease Staging (CUI BS Bioinformatics)
+#
+# All paths are RELATIVE to the repository root (the folder holding this file)
+# unless absolute. Use forward slashes even on Windows; pathlib handles both.
+# =============================================================================
+
+project:
+  name: ad-multimodal-apoe
+  seed: 42                     # global seed: splits, augmentation, training
+  dataset: adni                # adni | oasis3   (oasis3 = fallback / external)
+
+paths:
+  # ---- Stage 1/2 inputs (downloaded from LONI IDA) ----
+  adni_tables_dir: data/raw/adni/tables
+  adnimerge_csv: data/raw/adni/tables/ADNIMERGE.csv
+  apoeres_csv: data/raw/adni/tables/APOERES.csv
+  adni_nifti_root: data/raw/adni/nifti       # unzip the IDA download(s) here
+  ida_collection_csv: null                   # optional: IDA collection CSV export
+  # ---- OASIS-3 fallback inputs ----
+  oasis3_root: data/raw/oasis3
+  # ---- Stage 2 outputs ----
+  metadata_dir: data/metadata
+  # ---- Stage 3 outputs ----
+  processed_dir: data/processed
+  # ---- Stage 4/5 outputs ----
+  outputs_dir: outputs
+
+# -----------------------------------------------------------------------------
+# Stage 2 — cohort definition & leak-free splitting
+# -----------------------------------------------------------------------------
+cohort:
+  baseline_viscodes: [bl, sc]          # ADNIMERGE baseline rows (sc kept for safety)
+  label_column: DX_bl
+  label_map:                           # DX_bl -> 3-class staging label
+    CN: CN
+    EMCI: MCI
+    LMCI: MCI
+    MCI: MCI                           # ADNI1-style plain "MCI" if present
+    AD: AD
+    Dementia: AD
+  excluded_labels: [SMC]               # Significant Memory Concern -> dropped
+  class_order: [CN, MCI, AD]           # label_idx = position in this list
+  require_image: true                  # drop subjects with no matched T1 scan
+  drop_missing_apoe: true              # APOE e4 is the variable of interest:
+                                       # never impute it (subgroup analysis needs truth)
+  apoe_source: apoeres_then_adnimerge  # apoeres_then_adnimerge | adnimerge_only | apoeres_only
+  expected_n_range: [450, 600]         # warning only, not an error
+
+  # Columns that must NEVER enter a model input file (circular leakage).
+  # Regex, case-insensitive, matched against column names.
+  forbidden_feature_patterns:
+    - MMSE
+    - CDR
+    - ADAS
+    - MOCA
+    - FAQ
+    - RAVLT
+    - LDELTOTAL
+    - DIGITSCOR
+    - TRABSCOR
+    - ECOG
+    - mPACC
+    - ^DX
+    - FDG
+    - AV45
+    - PIB
+    - ABETA
+    - TAU
+    - Hippocampus     # FreeSurfer volumes: derived from the same MRI, and atrophy target
+    - Ventricles
+    - WholeBrain
+    - Entorhinal
+    - Fusiform
+    - MidTemp
+    - ICV
+  # Kept ONLY for post-hoc correlation with saliency / predictions (Stage 5)
+  posthoc_columns: [MMSE_bl, CDRSB_bl, ADAS13_bl, MOCA_bl, FAQ_bl]
+
+images:
+  # Which IDA series count as the T1 structural scan. Siemens/Philips = MPRAGE,
+  # GE = IR-SPGR / IR-FSPGR in ADNI. Case-insensitive regex on series description.
+  include_description_regex: "(?:mp-?rage|mp_rage|ir-?f?spgr|ir_f?spgr)"
+  exclude_description_regex: "(?:localizer|scout|calibration|survey)"
+  prefer_non_repeat: true              # "MPRAGE Repeat" used only if no primary scan
+  max_days_from_baseline: 120          # |scan date - ADNIMERGE EXAMDATE| limit
+  file_glob: ["**/*.nii", "**/*.nii.gz"]
+
+splits:
+  stratify_on: [label, apoe4_carrier]  # composite strata keep e4 balance per split
+  dev_fractions: {train: 0.70, val: 0.15, test: 0.15}
+  dev_resolution_bins: 20              # 20 grouped bins of 5% -> 14/3/3 bins
+  cv_folds: 5
+  cv_inner_val_fraction: 0.20          # inner val carved from each CV training pool
+  group_column: PTID
+
+confounds:
+  audit_columns: [field_strength, SITE, ORIGPROT]
+  min_site_count_for_table: 1
+
+# OASIS-3 fallback (python -m src.prepare_metadata --dataset oasis3).
+# Check every column name against the data dictionary that comes with your download.
+oasis3:
+  demographics_csv: data/raw/oasis3/OASIS3_demographics.csv
+  clinical_csv: data/raw/oasis3/OASIS3_UDSb4_cdr.csv
+  scans_dir: data/raw/oasis3/scans
+  cols:
+    subject: OASISID
+    age_at_entry: AgeatEntry
+    sex: GENDER          # 1 = male, 2 = female
+    education: EDUC
+    apoe: APOE           # e.g. 33, 34, 44
+    clin_subject: OASISID
+    clin_days: days_to_visit
+    cdr: CDRTOT
+    dx: dx1
+    mmse: MMSE
+  max_days_mr_to_clinical: 365
+  ad_dx_regex: "(?:AD Dementia|Alzheimer|DAT)"
+
+# -----------------------------------------------------------------------------
+# Stage 3 — CPU preprocessing (consumed in Stage 3)
+# -----------------------------------------------------------------------------
+preprocessing:
+  skull_strip_method: antspynet        # antspynet | hdbet | intensity
+  n4_bias_correction: true
+  template: MNI152_T1_1mm              # resampled to target spacing
+  registration: [Rigid, Affine]
+  target_spacing_mm: 1.5
+  crop_size: [128, 128, 128]
+  fallback_low_memory: false           # true -> 2.0 mm, 96^3 crop
+  fallback_spacing_mm: 2.0
+  fallback_crop_size: [96, 96, 96]
+  clip_percentiles: [1.0, 99.0]        # computed inside the brain mask only
+  save_dtype: float16
+  n_workers: 2
+
+augmentation:                          # train split only
+  rotate_deg: 10
+  translate_vox: 4
+  flip_lr_prob: 0.5
+  gaussian_noise_std: 0.01
+  gaussian_noise_prob: 0.3
+
+# -----------------------------------------------------------------------------
+# Stage 4 — models & training (consumed in Stage 4)
+# -----------------------------------------------------------------------------
+model:
+  backbone: densenet121                # densenet121 | resnet18_medicalnet
+  embedding_dim: 256
+  tabular_hidden: 32
+  fusion_hidden: 64
+  dropout: 0.3
+  medicalnet_weights: weights/resnet_18_23dataset.pth
+
+features:
+  tabular_full: [APOE4, AGE, SEX, PTEDUCAT]
+  demographics: [AGE, SEX, PTEDUCAT]
+
+training:
+  batch_size: 2
+  grad_accum_steps: 4
+  epochs: 60
+  lr_backbone: 1.0e-5
+  lr_head: 1.0e-3
+  weight_decay: 1.0e-4
+  early_stopping_patience: 12
+  amp: true
+  num_workers: 2
+
+evaluation:
+  bootstrap_iterations: 2000
+  ci_level: 0.95

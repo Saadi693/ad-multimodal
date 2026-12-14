@@ -1,0 +1,33 @@
+# ---- ADNI data must NEVER be committed (Data Use Agreement forbids redistribution) ----
+data/
+outputs/
+results_private/
+kaggle_staging/
+_kaggle_staging/
+kaggle_code/
+kaggle_vols/
+*.zip
+*.npy
+*.nii
+*.nii.gz
+*.dcm
+*.rda
+*.pt
+*.pth
+weights/
+
+# ---- secrets ----
+.env
+*.token
+*token*.txt
+secrets*
+
+# ---- python / tools ----
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ipynb_checkpoints/
+.vscode/
+.DS_Store
