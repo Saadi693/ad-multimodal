@@ -172,13 +172,13 @@ def extract_ptid_from_filename(filename: str) -> str:
     return Path(filename).stem.replace(".nii", "")
 
 
-def lookup_patient_metadata(ptid: str, df_coh):
+def lookup_patient_metadata(ptid: str, df_coh: pd.DataFrame | None) -> dict | None:
     if df_coh is None or "PTID" not in df_coh.columns:
         return None
     matches = df_coh[df_coh["PTID"].astype(str).str.upper() == ptid.upper()]
     if matches.empty:
         return None
-    row = matches.iloc[0]
+    row: pd.Series = matches.iloc[0]
     sex_raw = str(row.get("SEX", row.get("PTGENDER", "Male")))
     sex_clean = "Male" if sex_raw.strip().upper().startswith("M") else "Female"
     apoe_val = int(float(row.get("APOE4", 0))) if pd.notna(row.get("APOE4")) else 0
