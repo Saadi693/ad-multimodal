@@ -1,0 +1,9 @@
+{
+  "n_test_subjects": 83,
+  "atlas": "Medial Temporal Lobe Geometric ROI (offline atlas fallback: Fetching aborted: [Uncompress] unknown archive file format: /root/nilearn_data/fsl/6ae8dbab0406a8f0578de3e5a8c0c7df/HarvardOxford.tgz)",
+  "hippocampal_volume_fraction": 0.009870529174804688,
+  "mean_hippocampal_saliency_ratio": 0.019036060637320707,
+  "mean_hippocampal_enrichment_fold": 1.9285754897429177,
+  "sanity_check_mean_spearman_rand_head": 0.34678972641680655,
+  "sanity_check_mean_spearman_rand_all": 0.31483732878140863
+}
