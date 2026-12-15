@@ -1,4 +1,4 @@
-# An Explainable Multimodal 3D Deep Learning Framework Integrating Structural MRI and APOE ε4 Genetic Risk for Alzheimer's Disease Staging
+﻿# An Explainable Multimodal 3D Deep Learning Framework Integrating Structural MRI and APOE ε4 Genetic Risk for Alzheimer's Disease Staging
 
 BS Bioinformatics capstone, COMSATS University Islamabad (supervisor: Dr Faisal Najeeb).
 3-class staging (CN / MCI / AD) from baseline T1 MRI + APOE ε4, age, sex and education on ADNI. The pipeline is leak-free and audits its own explanations.
@@ -8,9 +8,9 @@ BS Bioinformatics capstone, COMSATS University Islamabad (supervisor: Dr Faisal 
 |---|---|---|
 | 1 | Repo, environment, ADNI/OASIS download guides | ✅ done |
 | 2 | `src/prepare_metadata.py`: cohort curation and leak-free splits | ✅ done (18 tests pass) |
-| 3 | CPU preprocessing: skull strip → MNI 1.5 mm → fixed 128³ crop → float16 `.npy` | next |
-| 4 | Models, ablations, Kaggle AMP training loop | planned (small dummy-data CNN smoke test available) |
-| 5 | Grad-CAM / occlusion, atlas overlap, sanity checks, SHAP, ε4 subgroups | planned |
+| 3 | CPU preprocessing: skull strip → MNI 1.5 mm → fixed 128³ crop → float16 `.npy` | ✅ done (n=546 ADNI T1 volumes) |
+| 4 | Models, ablations, Kaggle AMP training loop | ✅ done (dev0 + cv5 pooled 5-fold CV) |
+| 5 | Grad-CAM / occlusion, atlas overlap, sanity checks, SHAP, ε4 subgroups | ✅ done (SHAP, 3D Grad-CAM, atlas & sanity audit) |
 
 ## Directory tree
 ```
@@ -83,3 +83,4 @@ type data\metadata\audit_report.md
 ## Data citation
 Data used in preparation of this work were obtained from the Alzheimer's Disease Neuroimaging Initiative (ADNI)
 database (adni.loni.usc.edu). Follow the ADNI Data Use Agreement and manuscript citation policy.
+
