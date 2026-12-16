@@ -209,7 +209,7 @@ st.markdown(
     "<span style='color:#E2E8F0; font-size:0.98rem; font-weight:500;'>"
     "3D DenseNet-121 Structural T1-Weighted MRI + "
     "<i>APOE</i> &epsilon;4 Genotyping &amp; Clinical Covariates | "
-    "BS Bioinformatics Capstone &mdash; COMSATS University Islamabad"
+    "BS Bioinformatics &mdash; COMSATS University Islamabad"
     "</span>",
     unsafe_allow_html=True,
 )
