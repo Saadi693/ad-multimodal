@@ -235,7 +235,7 @@ def load_pipeline():
         ROOT / "outputs" / "densenet_full_dev0" / "best.pt",
         ROOT / "outputs" / "densenet_full_dev0_smoke" / "best.pt",
     ]
-    loaded_ckpt = "Uninitialized / Default Weights"
+    loaded_ckpt = "Uninitialized / Default Weights" # type: ignore
     for ck in ckpt_candidates:
         if ck.exists():
             state = torch.load(ck, map_location=dev)  # type: ignore
@@ -246,18 +246,19 @@ def load_pipeline():
             break
     model.eval()
 
-    df_coh: pd.DataFrame | None = None
+    df_coh: pd.DataFrame | None = None # pyright: ignore[reportUnusedVariable]
     for pattern in ["cohort.csv", "ADNIMERGE.csv"]:
         hits = list(ROOT.rglob(pattern))
         if hits:
-            df_coh = pd.read_csv(hits[0])
+            df_coh = pd.read_csv(hits[0]) # type: ignore
             break
 
-    if df_coh is not None and all(c in df_coh.columns for c in FEATS):
-        pre = TabularPreprocessor(FEATS).fit(df_coh)
-    else:
+   if df_coh is not None and all(c in df_coh.columns for c in FEATS): # type: ignore
+        pre = TabularPreprocessor(FEATS).fit(df_coh) # type: ignore
+    else: # type: ignore
         ref_df = pd.DataFrame(
             {
+                "PTID": ["REF_001", "REF_002", "REF_003", "REF_004", "REF_005"],
                 "APOE4": [0, 1, 2, 0, 1],
                 "AGE": [72.0, 74.5, 76.0, 70.0, 78.0],
                 "SEX": [1.0, 0.0, 1.0, 0.0, 1.0],
@@ -265,8 +266,7 @@ def load_pipeline():
             }
         )
         pre = TabularPreprocessor(FEATS).fit(ref_df)
-
-    return model, pre, dev, loaded_ckpt, df_coh
+    return model, pre, dev, loaded_ckpt, df_coh # type: ignore
 
 
 def extract_ptid_from_filename(filename: str) -> str:
