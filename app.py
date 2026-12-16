@@ -253,9 +253,9 @@ def load_pipeline():
             df_coh = pd.read_csv(hits[0]) # type: ignore
             break
 
-   if df_coh is not None and all(c in df_coh.columns for c in FEATS): # type: ignore
-        pre = TabularPreprocessor(FEATS).fit(df_coh) # type: ignore
-    else: # type: ignore
+    if df_coh is not None and all(c in df_coh.columns for c in FEATS):
+        pre = TabularPreprocessor(FEATS).fit(df_coh)
+    else:
         ref_df = pd.DataFrame(
             {
                 "PTID": ["REF_001", "REF_002", "REF_003", "REF_004", "REF_005"],
