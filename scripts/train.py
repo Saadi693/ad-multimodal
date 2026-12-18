@@ -191,7 +191,8 @@ def batches(idx, bs, shuffle, rng):
         yield idx[i:i + bs]
 
 
-def predict(model, vols, tab, y, idx, dev, bs, use_mri, amp):
+def predict(model, vols, tab, y, idx, dev, bs, use_mri, amp, tta=False):
+    """Softmax probabilities. tta=True averages the scan and its left-right mirror (axis 2 = LR)."""
     import torch
     model.eval()
     probs = []
@@ -201,7 +202,10 @@ def predict(model, vols, tab, y, idx, dev, bs, use_mri, amp):
             tb = torch.from_numpy(tab[b]).to(dev) if tab is not None else None
             with torch.autocast(device_type=dev.type, enabled=amp):
                 lo = model(xb, tb)
-            probs.append(torch.softmax(lo.float(), 1).cpu().numpy())
+                p = torch.softmax(lo.float(), 1)
+                if tta and xb is not None:
+                    p = 0.5 * (p + torch.softmax(model(torch.flip(xb, dims=[2]), tb).float(), 1))
+            probs.append(p.cpu().numpy())
     p = np.concatenate(probs)
     return p, p.argmax(1)
 
@@ -224,6 +228,10 @@ def main():
     ap.add_argument("--weights", default=None, help="MedicalNet resnet_18_23dataset.pth")
     ap.add_argument("--lr-backbone", type=float, default=None, help="override config lr_backbone")
     ap.add_argument("--lr-head", type=float, default=None, help="override config lr_head")
+    ap.add_argument("--label-smoothing", type=float, default=0.0, help="0.1 is a common value (regularises over-confident outputs)")
+    ap.add_argument("--select-by", choices=["f1", "auc", "loss"], default="f1",
+                    help="validation criterion that picks the best epoch / drives early stopping")
+    ap.add_argument("--tta", action="store_true", help="test-time augmentation: average scan + left-right mirror")
     ap.add_argument("--device", default="auto")
     ap.add_argument("--smoke", action="store_true", help="tiny run: 24 subjects, 1 epoch, 64^3")
     args = ap.parse_args()
@@ -296,7 +304,7 @@ def main():
 
     counts = np.bincount(y[tr_i], minlength=3).astype(float)
     cw = torch.tensor(len(tr_i) / (3 * np.maximum(counts, 1)), dtype=torch.float32, device=dev)
-    crit = nn.CrossEntropyLoss(weight=cw)
+    crit = nn.CrossEntropyLoss(weight=cw, label_smoothing=args.label_smoothing)
     bb = list(model.backbone.parameters()) if model.backbone is not None else []
     bb_ids = {id(p) for p in bb}
     rest = [p for p in model.parameters() if id(p) not in bb_ids]
@@ -306,7 +314,7 @@ def main():
     scaler = torch.amp.GradScaler("cuda", enabled=amp)
     g = torch.Generator(device=dev); g.manual_seed(seed)
 
-    best_f1, best_ep, bad, log = -1.0, -1, 0, []
+    best_score, best_f1, best_ep, bad, log = -1e9, -1.0, -1, 0, []
     for ep in range(1, epochs + 1):
         model.train(); t0 = time.time(); tot, nb = 0.0, 0
         opt.zero_grad(set_to_none=True)
@@ -327,14 +335,16 @@ def main():
         sched.step()
         pv, pr = predict(model, vols, tab, y, va_i, dev, bs, use_mri, amp)
         m = compute_metrics(y[va_i], pr, pv)
-        row = {"epoch": ep, "train_loss": tot / max(nb, 1), "val_macro_f1": m["macro_f1"],
+        val_loss = float(-np.mean(np.log(np.clip(pv[np.arange(len(va_i)), y[va_i]], 1e-7, 1.0))))
+        row = {"epoch": ep, "train_loss": tot / max(nb, 1), "val_loss": val_loss, "val_macro_f1": m["macro_f1"],
                "val_acc": m["accuracy"], "val_auc": m["auc_ovr_macro"], "sec": time.time() - t0}
         log.append(row)
         pd.DataFrame(log).to_csv(out / "log.csv", index=False)
-        print("ep %2d  loss %.4f  val F1 %.4f  acc %.4f  (%.0fs)" %
-              (ep, row["train_loss"], m["macro_f1"], m["accuracy"], row["sec"]))
-        if m["macro_f1"] > best_f1:
-            best_f1, best_ep, bad = m["macro_f1"], ep, 0
+        print("ep %2d  loss %.4f  val loss %.4f  val F1 %.4f  acc %.4f  (%.0fs)" %
+              (ep, row["train_loss"], val_loss, m["macro_f1"], m["accuracy"], row["sec"]))
+        score = {"f1": m["macro_f1"], "auc": m["auc_ovr_macro"] or 0.0, "loss": -val_loss}[args.select_by]
+        if score > best_score:
+            best_score, best_f1, best_ep, bad = score, m["macro_f1"], ep, 0
             torch.save(model.state_dict(), out / "best.pt")
         else:
             bad += 1
@@ -342,10 +352,12 @@ def main():
                 print("early stop (best epoch %d)" % best_ep); break
 
     model.load_state_dict(torch.load(out / "best.pt", map_location=dev))
-    res = {"experiment": exp, "best_epoch": best_ep, "best_val_macro_f1": best_f1, "features": feats}
-    pv, pr = predict(model, vols, tab, y, va_i, dev, bs, use_mri, amp)
+    res = {"experiment": exp, "best_epoch": best_ep, "best_val_macro_f1": best_f1, "features": feats,
+           "settings": {"seed": seed, "label_smoothing": args.label_smoothing, "select_by": args.select_by,
+                        "tta": bool(args.tta), "lr_backbone": lr_bb, "lr_head": lr_head}}
+    pv, pr = predict(model, vols, tab, y, va_i, dev, bs, use_mri, amp, tta=args.tta)
     res["val"] = compute_metrics(y[va_i], pr, pv)
-    pt, pr = predict(model, vols, tab, y, te_i, dev, bs, use_mri, amp)
+    pt, pr = predict(model, vols, tab, y, te_i, dev, bs, use_mri, amp, tta=args.tta)
     res["test"] = compute_metrics(y[te_i], pr, pt)
     car = df["apoe4_carrier"].to_numpy()[te_i]
     res["test_by_apoe4_carrier"] = {}
