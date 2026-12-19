@@ -34,3 +34,8 @@ __pycache__/
 runs_dev0/
 runs/
 runs_cv5/
+
+/results_kaggle/
+/results_bundle/
+/app_model/
+*.csv
