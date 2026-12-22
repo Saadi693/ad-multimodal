@@ -16,11 +16,11 @@ import yaml
 from scipy.ndimage import zoom  # type: ignore
 
 try:  # interactive 3D viewer needs plotly (pip install plotly); the app still runs without it
-    import plotly.graph_objects as go
-    from plotly.subplots import make_subplots
+    import plotly.graph_objects as go # type: ignore
+    from plotly.subplots import make_subplots # type: ignore
     HAVE_PLOTLY = True
 except ImportError:  # pragma: no cover
-    HAVE_PLOTLY = False
+    HAVE_PLOTLY = False # type: ignore
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
@@ -464,72 +464,72 @@ def show_plotly(fig, key: str, on_select=None):  # type: ignore[no-untyped-def]
     if on_select is not None:
         kw.update(on_select=on_select, selection_mode="points")
     try:
-        return st.plotly_chart(fig, width="stretch", **kw)
+        return st.plotly_chart(fig, width="stretch", **kw) # type: ignore
     except TypeError:
-        return st.plotly_chart(fig, use_container_width=True, **kw)
+        return st.plotly_chart(fig, use_container_width=True, **kw) # type: ignore
 
 
 def fig_slices_interactive(vol, cam, x, y, z, alpha, cam_thr):  # type: ignore[no-untyped-def]
     """Three linked slices: hover read-out, zoom/pan, click to move the crosshair."""
-    n = vol.shape[0]
-    xs, ys = np.arange(n), np.arange(n)[::-1]
-    planes = [
+    n = vol.shape[0] # type: ignore
+    xs, ys = np.arange(n), np.arange(n)[::-1] # type: ignore
+    planes = [ # type: ignore
         ("axial", "Axial plane", vol[:, :, z], cam[:, :, z], (x, y), ("x", "y")),
         ("coronal", "Coronal plane", vol[:, y, :], cam[:, y, :], (x, z), ("x", "z")),
         ("sagittal", "Sagittal plane", vol[x, :, :], cam[x, :, :], (y, z), ("y", "z")),
     ]
-    fig = make_subplots(rows=1, cols=3, subplot_titles=[p[1] for p in planes], horizontal_spacing=0.03)
+    fig = make_subplots(rows=1, cols=3, subplot_titles=[p[1] for p in planes], horizontal_spacing=0.03) # type: ignore
     order: list[str] = []
-    gx, gy = np.meshgrid(np.arange(0, n, GRID_STEP), np.arange(0, n, GRID_STEP))
-    for c, (name, _t, sl, cs, (cx, cy), (ax_x, ax_y)) in enumerate(planes, start=1):
-        fig.add_trace(go.Heatmap(z=np.rot90(sl), x=xs, y=ys, colorscale="Gray", zmin=0, zmax=1, showscale=False,
+    gx, gy = np.meshgrid(np.arange(0, n, GRID_STEP), np.arange(0, n, GRID_STEP)) # type: ignore
+    for c, (name, _t, sl, cs, (cx, cy), (ax_x, ax_y)) in enumerate(planes, start=1): # type: ignore
+        fig.add_trace(go.Heatmap(z=np.rot90(sl), x=xs, y=ys, colorscale="Gray", zmin=0, zmax=1, showscale=False, # type: ignore
                                  hovertemplate=f"{ax_x}=%{{x}}  {ax_y}=%{{y}}<br>intensity=%{{z:.2f}}<extra></extra>"),
                       row=1, col=c)
         order.append(name)
         if alpha > 0:
-            zc = np.rot90(np.where(cs >= cam_thr, cs, np.nan))
-            fig.add_trace(go.Heatmap(z=zc, x=xs, y=ys, colorscale="Inferno", zmin=0, zmax=1, opacity=float(alpha),
+            zc = np.rot90(np.where(cs >= cam_thr, cs, np.nan)) # type: ignore
+            fig.add_trace(go.Heatmap(z=zc, x=xs, y=ys, colorscale="Inferno", zmin=0, zmax=1, opacity=float(alpha), # type: ignore
                                      showscale=False, hovertemplate="Grad-CAM=%{z:.2f}<extra></extra>"), row=1, col=c)
             order.append(name)
-        fig.add_trace(go.Scatter(x=gx.ravel(), y=gy.ravel(), mode="markers", showlegend=False, hoverinfo="skip",
+        fig.add_trace(go.Scatter(x=gx.ravel(), y=gy.ravel(), mode="markers", showlegend=False, hoverinfo="skip", # type: ignore
                                  marker=dict(size=10, opacity=0)), row=1, col=c)
         order.append(name)
-        fig.add_vline(x=cx, row=1, col=c, line_dash="dot", line_color="#38BDF8", line_width=1)
-        fig.add_hline(y=cy, row=1, col=c, line_dash="dot", line_color="#38BDF8", line_width=1)
-        fig.update_xaxes(showticklabels=False, showgrid=False, zeroline=False, range=[0, n - 1], row=1, col=c)
-        fig.update_yaxes(showticklabels=False, showgrid=False, zeroline=False, range=[0, n - 1],
+        fig.add_vline(x=cx, row=1, col=c, line_dash="dot", line_color="#38BDF8", line_width=1) # type: ignore
+        fig.add_hline(y=cy, row=1, col=c, line_dash="dot", line_color="#38BDF8", line_width=1) # type: ignore
+        fig.update_xaxes(showticklabels=False, showgrid=False, zeroline=False, range=[0, n - 1], row=1, col=c) # type: ignore
+        fig.update_yaxes(showticklabels=False, showgrid=False, zeroline=False, range=[0, n - 1], # type: ignore
                          scaleanchor="x" if c == 1 else f"x{c}", scaleratio=1, row=1, col=c)
     st.session_state["_curve_plane"] = order
-    fig.update_annotations(font=dict(color="#E2E8F0", size=13))
-    fig.update_layout(height=440, margin=dict(l=6, r=6, t=42, b=6), paper_bgcolor=PANEL, plot_bgcolor="#000000",
+    fig.update_annotations(font=dict(color="#E2E8F0", size=13)) # type: ignore
+    fig.update_layout(height=440, margin=dict(l=6, r=6, t=42, b=6), paper_bgcolor=PANEL, plot_bgcolor="#000000", # type: ignore
                       font=dict(color="#E2E8F0"), dragmode="pan", showlegend=False)
-    return fig
+    return fig # type: ignore
 
 
 def fig_volume_3d(vol, cam, x, y, z, peak, step, cam_thr, mri_opacity, cam_opacity, show_mri, show_cam):  # type: ignore[no-untyped-def]
     """Rotatable 3D render: MRI as translucent grey shells, Grad-CAM as hot-colour shells, crosshair and peak marker."""
-    v = vol[::step, ::step, ::step]
-    gx, gy, gz = (g * step for g in np.mgrid[0 : v.shape[0], 0 : v.shape[1], 0 : v.shape[2]])
-    X, Y, Z = gx.ravel(), gy.ravel(), gz.ravel()
-    fig = go.Figure()
+    v = vol[::step, ::step, ::step] # type: ignore
+    gx, gy, gz = (g * step for g in np.mgrid[0 : v.shape[0], 0 : v.shape[1], 0 : v.shape[2]]) # type: ignore
+    X, Y, Z = gx.ravel(), gy.ravel(), gz.ravel() # type: ignore
+    fig = go.Figure() # type: ignore
     if show_mri:
-        fig.add_trace(go.Volume(x=X, y=Y, z=Z, value=v.ravel(), isomin=0.12, isomax=0.95, opacity=float(mri_opacity),
+        fig.add_trace(go.Volume(x=X, y=Y, z=Z, value=v.ravel(), isomin=0.12, isomax=0.95, opacity=float(mri_opacity), # type: ignore
                                 surface_count=14, colorscale="Gray", showscale=False, hoverinfo="skip", name="MRI"))
     if show_cam:
-        c = cam[::step, ::step, ::step]
-        fig.add_trace(go.Volume(
-            x=X, y=Y, z=Z, value=c.ravel(), isomin=float(cam_thr), isomax=1.0, opacity=float(cam_opacity),
+        c = cam[::step, ::step, ::step] # type: ignore
+        fig.add_trace(go.Volume( # type: ignore
+            x=X, y=Y, z=Z, value=c.ravel(), isomin=float(cam_thr), isomax=1.0, opacity=float(cam_opacity), # type: ignore
             surface_count=6, colorscale="YlOrRd", hoverinfo="skip", name="Grad-CAM",
             colorbar=dict(title=dict(text="Grad-CAM", font=dict(color="#E2E8F0", size=12)), thickness=12, len=0.5,
                           x=0.96, tickfont=dict(color="#E2E8F0"), outlinewidth=0)))
     # crosshair: three thin lines through the slider position
-    for (xa, ya, za) in (([LIM_LO, LIM_HI], [y, y], [z, z]), ([x, x], [LIM_LO, LIM_HI], [z, z]), ([x, x], [y, y], [LIM_LO, LIM_HI])):
-        fig.add_trace(go.Scatter3d(x=xa, y=ya, z=za, mode="lines", hoverinfo="skip", showlegend=False,
+    for (xa, ya, za) in (([LIM_LO, LIM_HI], [y, y], [z, z]), ([x, x], [LIM_LO, LIM_HI], [z, z]), ([x, x], [y, y], [LIM_LO, LIM_HI])): # type: ignore
+        fig.add_trace(go.Scatter3d(x=xa, y=ya, z=za, mode="lines", hoverinfo="skip", showlegend=False, # type: ignore
                                    line=dict(color="#38BDF8", width=3)))
-    fig.add_trace(go.Scatter3d(x=[x], y=[y], z=[z], mode="markers", name="Crosshair", hoverinfo="name",
+    fig.add_trace(go.Scatter3d(x=[x], y=[y], z=[z], mode="markers", name="Crosshair", hoverinfo="name", # type: ignore
                                marker=dict(size=5, color="#38BDF8")))
-    px_, py_, pz_ = peak
-    fig.add_trace(go.Scatter3d(x=[px_], y=[py_], z=[pz_], mode="markers", name="Grad-CAM peak",
+    px_, py_, pz_ = peak # type: ignore
+    fig.add_trace(go.Scatter3d(x=[px_], y=[py_], z=[pz_], mode="markers", name="Grad-CAM peak", # type: ignore
                                hovertemplate="Grad-CAM peak<br>x=%{x} y=%{y} z=%{z}<extra></extra>",
                                marker=dict(size=7, color="#FACC15", symbol="diamond", line=dict(color="#0B1220", width=1))))
     cams = {"Iso": dict(eye=dict(x=1.6, y=1.6, z=1.0), up=dict(x=0, y=0, z=1)),
@@ -538,13 +538,13 @@ def fig_volume_3d(vol, cam, x, y, z, peak, step, cam_thr, mri_opacity, cam_opaci
             "Front": dict(eye=dict(x=0.0, y=-2.5, z=0.2), up=dict(x=0, y=0, z=1))}
     buttons = [dict(label=k, method="relayout", args=[{"scene.camera": cams[k]}]) for k in cams]
     ax = dict(visible=False)
-    fig.update_layout(
+    fig.update_layout( # type: ignore
         height=600, margin=dict(l=0, r=0, t=0, b=0), paper_bgcolor=PANEL, showlegend=False,
         scene=dict(aspectmode="data", xaxis=ax, yaxis=ax, zaxis=ax, bgcolor="#000000", camera=cams["Iso"]),
         updatemenus=[dict(type="buttons", direction="right", x=0.01, y=0.99, xanchor="left", yanchor="top",
                           bgcolor="#1E293B", bordercolor="#334155", font=dict(color="#F8FAFC", size=12),
                           pad=dict(r=4, t=4), buttons=buttons)])
-    return fig
+    return fig # type: ignore
 
 
 def apply_slice_preset(preset_name: str):
@@ -572,7 +572,9 @@ uploaded_mri = st.sidebar.file_uploader(
 )
 
 if uploaded_mri is not None:
-    if st.session_state.get("last_uploaded_name") != uploaded_mri.name:
+    if st.session_state.get("last_uploaded_name") != uploaded_mri.name or any(
+        k not in st.session_state for k in ("ptid", "apoe4", "age", "sex", "pteducat")
+    ):
         ptid_detected = extract_ptid_from_filename(uploaded_mri.name)
         meta = lookup_patient_metadata(ptid_detected, df_coh)
         st.session_state["last_uploaded_name"] = uploaded_mri.name
@@ -593,6 +595,7 @@ if uploaded_mri is not None:
             st.session_state["auto_matched"] = False
 
 if uploaded_mri is None:
+    st.session_state.pop("last_uploaded_name", None)  # forget the file so a re-upload refills the sidebar
     st.info(
         "Step 1: Upload a patient's T1-weighted 3D Structural MRI volume (.npy, .nii, or .nii.gz) "
         "from the left panel to run multimodal staging, multi-class SHAP attribution, and 3D Grad-CAM."
@@ -845,7 +848,7 @@ else:
         step_3d = {"Fast": 4, "Balanced": 3, "Fine": 2}[detail]
         st.markdown("<div class='viewer-shell'>", unsafe_allow_html=True)
         show_plotly(
-            fig_volume_3d(vol, cam_vis, x_idx, y_idx, z_idx, (int(px), int(py), int(pz)), step_3d, cam_thr,
+            fig_volume_3d(vol, cam_vis, x_idx, y_idx, z_idx, (int(px), int(py), int(pz)), step_3d, cam_thr, # type: ignore
                           mri_op, cam_op, show_mri, show_cam),
             key="volume3d",
         )
@@ -857,7 +860,7 @@ else:
             unsafe_allow_html=True,
         )
         st.markdown("<div class='viewer-shell'>", unsafe_allow_html=True)
-        show_plotly(fig_slices_interactive(vol, cam_vis, x_idx, y_idx, z_idx, alpha_val, cam_thr),
+        show_plotly(fig_slices_interactive(vol, cam_vis, x_idx, y_idx, z_idx, alpha_val, cam_thr), # type: ignore
                     key="planes", on_select=on_plane_click)
         st.markdown("</div>", unsafe_allow_html=True)
     else:

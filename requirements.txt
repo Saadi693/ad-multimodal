@@ -42,3 +42,19 @@ pytest==8.3.4
 
 # ---- Optional skull-stripping alternative (PyTorch-based, GPU-friendly) ----
 # hd-bet            # uncomment if you choose preprocessing.skull_strip_method: hdbet
+import plotly.graph_objects as go
+
+def fig_volume(vol, cam=None, step=2, cam_min=0.3):
+    v = vol[::step, ::step, ::step]
+    X, Y, Z = np.mgrid[0:v.shape[0], 0:v.shape[1], 0:v.shape[2]]
+    fig = go.Figure(go.Volume(x=X.ravel(), y=Y.ravel(), z=Z.ravel(), value=v.ravel(),
+                              isomin=0.15, isomax=0.9, opacity=0.08, surface_count=12,
+                              colorscale="Gray", showscale=False))
+    if cam is not None:
+        c = cam[::step, ::step, ::step]
+        fig.add_trace(go.Volume(x=X.ravel(), y=Y.ravel(), z=Z.ravel(), value=c.ravel(),
+                                isomin=cam_min, isomax=1.0, opacity=0.15, surface_count=6,
+                                colorscale="Inferno", showscale=False))
+    fig.update_layout(scene=dict(aspectmode="data"), margin=dict(l=0, r=0, t=0, b=0),
+                      paper_bgcolor="#060B19")
+    return figplotly
