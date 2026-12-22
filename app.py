@@ -15,6 +15,13 @@ import torch.nn.functional as F
 import yaml
 from scipy.ndimage import zoom  # type: ignore
 
+try:  # interactive 3D viewer needs plotly (pip install plotly); the app still runs without it
+    import plotly.graph_objects as go
+    from plotly.subplots import make_subplots
+    HAVE_PLOTLY = True
+except ImportError:  # pragma: no cover
+    HAVE_PLOTLY = False
+
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
@@ -199,6 +206,35 @@ st.markdown(
         color: #7DD3FC;
         border: 1px solid #334155;
     }
+    /* View selector (radio) styled as a segmented control */
+    div[data-testid="stRadio"] > div[role="radiogroup"] {
+        gap: 6px !important;
+        background: #0F172A;
+        border: 1px solid #1E293B;
+        border-radius: 12px;
+        padding: 5px;
+        width: fit-content;
+    }
+    div[data-testid="stRadio"] label {
+        background: transparent;
+        border-radius: 8px;
+        padding: 6px 14px !important;
+        margin: 0 !important;
+    }
+    div[data-testid="stRadio"] label:has(input:checked) {
+        background: linear-gradient(135deg, #0EA5E9 0%, #2563EB 100%);
+        box-shadow: 0 4px 14px rgba(14, 165, 233, 0.35);
+    }
+    div[data-testid="stRadio"] label p { color: #F8FAFC !important; font-weight: 600 !important; }
+    div[data-testid="stCheckbox"] label p { color: #F8FAFC !important; font-weight: 600 !important; }
+    .viewer-shell {
+        border: 1px solid #243247;
+        border-radius: 14px;
+        padding: 6px;
+        background: #0B1220;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+    }
+    .viewer-hint { color: #94A3B8; font-size: 0.85rem; margin: 4px 2px 10px 2px; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -394,11 +430,128 @@ def run_gradcam_and_shap(model, vol: np.ndarray, tab_vec: np.ndarray, bg_vec: np
     return probs, pred_idx, cam, shap_vals  # type: ignore[return-value]
 
 
+# ------------------------------------------------------------------ interactive viewer (Plotly)
+LIM_LO, LIM_HI = 10, 117   # range of the slice sliders
+GRID_STEP = 4              # spacing of invisible click targets on each 2D slice
+PANEL = "#0B1220"
+
+
+def on_plane_click():
+    """Click on a 2D slice -> move the crosshair (updates the three slice sliders)."""
+    try:
+        pts = st.session_state["planes"]["selection"]["points"]
+        order = st.session_state.get("_curve_plane", [])
+        if not pts:
+            return
+        p = pts[-1]
+        plane = order[int(p["curve_number"])]
+
+        def lim(v: float) -> int:
+            return int(min(LIM_HI, max(LIM_LO, round(float(v)))))
+
+        if plane == "axial":
+            st.session_state["x_slice"], st.session_state["y_slice"] = lim(p["x"]), lim(p["y"])
+        elif plane == "coronal":
+            st.session_state["x_slice"], st.session_state["z_slice"] = lim(p["x"]), lim(p["y"])
+        elif plane == "sagittal":
+            st.session_state["y_slice"], st.session_state["z_slice"] = lim(p["x"]), lim(p["y"])
+    except Exception:  # noqa: BLE001 - sliders keep working if clicks are unsupported
+        pass
+
+
+def show_plotly(fig, key: str, on_select=None):  # type: ignore[no-untyped-def]
+    kw: dict[str, Any] = {"key": key, "config": {"displaylogo": False, "responsive": True}}
+    if on_select is not None:
+        kw.update(on_select=on_select, selection_mode="points")
+    try:
+        return st.plotly_chart(fig, width="stretch", **kw)
+    except TypeError:
+        return st.plotly_chart(fig, use_container_width=True, **kw)
+
+
+def fig_slices_interactive(vol, cam, x, y, z, alpha, cam_thr):  # type: ignore[no-untyped-def]
+    """Three linked slices: hover read-out, zoom/pan, click to move the crosshair."""
+    n = vol.shape[0]
+    xs, ys = np.arange(n), np.arange(n)[::-1]
+    planes = [
+        ("axial", "Axial plane", vol[:, :, z], cam[:, :, z], (x, y), ("x", "y")),
+        ("coronal", "Coronal plane", vol[:, y, :], cam[:, y, :], (x, z), ("x", "z")),
+        ("sagittal", "Sagittal plane", vol[x, :, :], cam[x, :, :], (y, z), ("y", "z")),
+    ]
+    fig = make_subplots(rows=1, cols=3, subplot_titles=[p[1] for p in planes], horizontal_spacing=0.03)
+    order: list[str] = []
+    gx, gy = np.meshgrid(np.arange(0, n, GRID_STEP), np.arange(0, n, GRID_STEP))
+    for c, (name, _t, sl, cs, (cx, cy), (ax_x, ax_y)) in enumerate(planes, start=1):
+        fig.add_trace(go.Heatmap(z=np.rot90(sl), x=xs, y=ys, colorscale="Gray", zmin=0, zmax=1, showscale=False,
+                                 hovertemplate=f"{ax_x}=%{{x}}  {ax_y}=%{{y}}<br>intensity=%{{z:.2f}}<extra></extra>"),
+                      row=1, col=c)
+        order.append(name)
+        if alpha > 0:
+            zc = np.rot90(np.where(cs >= cam_thr, cs, np.nan))
+            fig.add_trace(go.Heatmap(z=zc, x=xs, y=ys, colorscale="Inferno", zmin=0, zmax=1, opacity=float(alpha),
+                                     showscale=False, hovertemplate="Grad-CAM=%{z:.2f}<extra></extra>"), row=1, col=c)
+            order.append(name)
+        fig.add_trace(go.Scatter(x=gx.ravel(), y=gy.ravel(), mode="markers", showlegend=False, hoverinfo="skip",
+                                 marker=dict(size=10, opacity=0)), row=1, col=c)
+        order.append(name)
+        fig.add_vline(x=cx, row=1, col=c, line_dash="dot", line_color="#38BDF8", line_width=1)
+        fig.add_hline(y=cy, row=1, col=c, line_dash="dot", line_color="#38BDF8", line_width=1)
+        fig.update_xaxes(showticklabels=False, showgrid=False, zeroline=False, range=[0, n - 1], row=1, col=c)
+        fig.update_yaxes(showticklabels=False, showgrid=False, zeroline=False, range=[0, n - 1],
+                         scaleanchor="x" if c == 1 else f"x{c}", scaleratio=1, row=1, col=c)
+    st.session_state["_curve_plane"] = order
+    fig.update_annotations(font=dict(color="#E2E8F0", size=13))
+    fig.update_layout(height=440, margin=dict(l=6, r=6, t=42, b=6), paper_bgcolor=PANEL, plot_bgcolor="#000000",
+                      font=dict(color="#E2E8F0"), dragmode="pan", showlegend=False)
+    return fig
+
+
+def fig_volume_3d(vol, cam, x, y, z, peak, step, cam_thr, mri_opacity, cam_opacity, show_mri, show_cam):  # type: ignore[no-untyped-def]
+    """Rotatable 3D render: MRI as translucent grey shells, Grad-CAM as hot-colour shells, crosshair and peak marker."""
+    v = vol[::step, ::step, ::step]
+    gx, gy, gz = (g * step for g in np.mgrid[0 : v.shape[0], 0 : v.shape[1], 0 : v.shape[2]])
+    X, Y, Z = gx.ravel(), gy.ravel(), gz.ravel()
+    fig = go.Figure()
+    if show_mri:
+        fig.add_trace(go.Volume(x=X, y=Y, z=Z, value=v.ravel(), isomin=0.12, isomax=0.95, opacity=float(mri_opacity),
+                                surface_count=14, colorscale="Gray", showscale=False, hoverinfo="skip", name="MRI"))
+    if show_cam:
+        c = cam[::step, ::step, ::step]
+        fig.add_trace(go.Volume(
+            x=X, y=Y, z=Z, value=c.ravel(), isomin=float(cam_thr), isomax=1.0, opacity=float(cam_opacity),
+            surface_count=6, colorscale="YlOrRd", hoverinfo="skip", name="Grad-CAM",
+            colorbar=dict(title=dict(text="Grad-CAM", font=dict(color="#E2E8F0", size=12)), thickness=12, len=0.5,
+                          x=0.96, tickfont=dict(color="#E2E8F0"), outlinewidth=0)))
+    # crosshair: three thin lines through the slider position
+    for (xa, ya, za) in (([LIM_LO, LIM_HI], [y, y], [z, z]), ([x, x], [LIM_LO, LIM_HI], [z, z]), ([x, x], [y, y], [LIM_LO, LIM_HI])):
+        fig.add_trace(go.Scatter3d(x=xa, y=ya, z=za, mode="lines", hoverinfo="skip", showlegend=False,
+                                   line=dict(color="#38BDF8", width=3)))
+    fig.add_trace(go.Scatter3d(x=[x], y=[y], z=[z], mode="markers", name="Crosshair", hoverinfo="name",
+                               marker=dict(size=5, color="#38BDF8")))
+    px_, py_, pz_ = peak
+    fig.add_trace(go.Scatter3d(x=[px_], y=[py_], z=[pz_], mode="markers", name="Grad-CAM peak",
+                               hovertemplate="Grad-CAM peak<br>x=%{x} y=%{y} z=%{z}<extra></extra>",
+                               marker=dict(size=7, color="#FACC15", symbol="diamond", line=dict(color="#0B1220", width=1))))
+    cams = {"Iso": dict(eye=dict(x=1.6, y=1.6, z=1.0), up=dict(x=0, y=0, z=1)),
+            "Top": dict(eye=dict(x=0.0, y=0.01, z=2.5), up=dict(x=0, y=1, z=0)),
+            "Side": dict(eye=dict(x=2.5, y=0.0, z=0.2), up=dict(x=0, y=0, z=1)),
+            "Front": dict(eye=dict(x=0.0, y=-2.5, z=0.2), up=dict(x=0, y=0, z=1))}
+    buttons = [dict(label=k, method="relayout", args=[{"scene.camera": cams[k]}]) for k in cams]
+    ax = dict(visible=False)
+    fig.update_layout(
+        height=600, margin=dict(l=0, r=0, t=0, b=0), paper_bgcolor=PANEL, showlegend=False,
+        scene=dict(aspectmode="data", xaxis=ax, yaxis=ax, zaxis=ax, bgcolor="#000000", camera=cams["Iso"]),
+        updatemenus=[dict(type="buttons", direction="right", x=0.01, y=0.99, xanchor="left", yanchor="top",
+                          bgcolor="#1E293B", bordercolor="#334155", font=dict(color="#F8FAFC", size=12),
+                          pad=dict(r=4, t=4), buttons=buttons)])
+    return fig
+
+
 def apply_slice_preset(preset_name: str):
     presets = {
-        "Mid-Hippocampal / Ventricular": (64, 58, 56),
-        "Temporal / Entorhinal Focus": (54, 62, 46),
-        "Superior Cortical Cross-Section": (78, 64, 64),
+        "Centre of the volume": (64, 58, 56),
+        "Lower (temporal-lobe level)": (54, 62, 46),
+        "Upper (cortical level)": (78, 64, 64),
     }
     if preset_name in presets:
         z, y, x = presets[preset_name]
@@ -643,9 +796,9 @@ else:
             "Anatomical Slice Preset:",
             options=[
                 "Custom / Manual",
-                "Mid-Hippocampal / Ventricular",
-                "Temporal / Entorhinal Focus",
-                "Superior Cortical Cross-Section",
+                "Centre of the volume",
+                "Lower (temporal-lobe level)",
+                "Upper (cortical level)",
             ],
             key="slice_preset",
             on_change=lambda: apply_slice_preset(st.session_state["slice_preset"]),
@@ -665,45 +818,89 @@ else:
     x_idx = s3.slider("Sagittal Plane Slice (X - Left/Right Hemisphere)", 10, 117, key="x_slice")
     alpha_val = s4.slider("Grad-CAM Thermal Heatmap Opacity", 0.0, 0.85, 0.52, 0.05)
 
-    fig_m, axes = plt.subplots(1, 3, figsize=(13.8, 4.4), dpi=180)  # type: ignore
-    fig_m.patch.set_facecolor("#111827")
-    planes = [  # type: ignore
-        (vol[:, :, z_idx].T, cam_vis[:, :, z_idx].T, f"Axial Plane (Z={z_idx})\nVentricular & Temporal Cross-Section"),  # type: ignore
-        (vol[:, y_idx, :].T, cam_vis[:, y_idx, :].T, f"Coronal Plane (Y={y_idx})\nBilateral Hippocampal & Entorhinal View"),  # type: ignore
-        (vol[x_idx, :, :].T, cam_vis[x_idx, :, :].T, f"Sagittal Plane (X={x_idx})\nMedial Temporal Lobe Profile"),  # type: ignore
-    ]
-    im = None
-    for ax, (bg_sl, cam_sl, title) in zip(axes, planes): # type: ignore
-        ax.set_facecolor("#000000")
-        ax.imshow(bg_sl, cmap="gray", origin="lower")
-        im = ax.imshow(
-            np.ma.masked_where(bg_sl <= 0.05, cam_sl),  # type: ignore
-            cmap="jet",
-            alpha=alpha_val,
-            vmin=0.0,
-            vmax=1.0,
-            origin="lower",
-        )
-        ax.set_title(title, fontweight="bold", color="#FFFFFF", fontsize=9.8)
-        ax.set_xticks([])
-        ax.set_yticks([])
+    view_mode = st.radio(
+        "Viewer",
+        ["3D volume", "Interactive slices", "Classic tri-planar"] if HAVE_PLOTLY else ["Classic tri-planar"],
+        horizontal=True,
+        label_visibility="collapsed",
+        key="view_mode",
+    )
+    if view_mode != "Classic tri-planar":
+        cam_thr = st.slider("Grad-CAM threshold (hide values below)", 0.0, 0.95, 0.60, 0.05, key="cam_thr")
 
-    fig_m.subplots_adjust(left=0.02, right=0.90, top=0.86, bottom=0.06, wspace=0.08)
-    cax = fig_m.add_axes([0.92, 0.14, 0.018, 0.68]) # type: ignore
-    cbar = fig_m.colorbar(im, cax=cax) # type: ignore
-    cbar.set_label("3D Grad-CAM Saliency Intensity (Low -> High Atrophy Focus)", color="#F8FAFC", fontsize=9.2, fontweight="bold") # type: ignore
-    cbar.ax.yaxis.set_tick_params(color="#F8FAFC") # type: ignore
-    plt.setp(cbar.ax.get_yticklabels(), color="#F8FAFC") # type: ignore
-    st.pyplot(fig_m)
-    plt.close(fig_m)
+    if view_mode == "3D volume":
+        v1, v2, v3, v4, v5, v6 = st.columns([1.2, 1.2, 1.2, 1.0, 1.0, 1.0])
+        detail = v1.select_slider("Detail", ["Fast", "Balanced", "Fine"], value="Balanced", key="vol_detail")
+        mri_op = v2.slider("MRI opacity", 0.02, 0.30, 0.10, 0.01, key="vol_mri_op")
+        cam_op = v3.slider("Grad-CAM opacity", 0.05, 0.60, 0.22, 0.01, key="vol_cam_op")
+        show_mri = v4.checkbox("Show MRI", value=True, key="vol_show_mri")
+        show_cam = v5.checkbox("Show Grad-CAM", value=True, key="vol_show_cam")
+        st.markdown(
+            "<div class='viewer-hint'>Drag to rotate &bull; scroll to zoom &bull; buttons (top-left) snap to preset views &bull; "
+            "<span style='color:#38BDF8'>blue</span> = slider crosshair, "
+            "<span style='color:#FACC15'>gold diamond</span> = Grad-CAM peak. "
+            "&ldquo;Fine&rdquo; detail is slow in the browser.</div>",
+            unsafe_allow_html=True,
+        )
+        step_3d = {"Fast": 4, "Balanced": 3, "Fine": 2}[detail]
+        st.markdown("<div class='viewer-shell'>", unsafe_allow_html=True)
+        show_plotly(
+            fig_volume_3d(vol, cam_vis, x_idx, y_idx, z_idx, (int(px), int(py), int(pz)), step_3d, cam_thr,
+                          mri_op, cam_op, show_mri, show_cam),
+            key="volume3d",
+        )
+        st.markdown("</div>", unsafe_allow_html=True)
+    elif view_mode == "Interactive slices":
+        st.markdown(
+            "<div class='viewer-hint'>Hover for voxel values &bull; scroll to zoom &bull; drag to pan &bull; "
+            "<b>click a slice</b> to move the crosshair (the sliders above update too).</div>",
+            unsafe_allow_html=True,
+        )
+        st.markdown("<div class='viewer-shell'>", unsafe_allow_html=True)
+        show_plotly(fig_slices_interactive(vol, cam_vis, x_idx, y_idx, z_idx, alpha_val, cam_thr),
+                    key="planes", on_select=on_plane_click)
+        st.markdown("</div>", unsafe_allow_html=True)
+    else:
+        fig_m, axes = plt.subplots(1, 3, figsize=(13.8, 4.4), dpi=180)  # type: ignore
+        fig_m.patch.set_facecolor("#111827")
+        planes = [  # type: ignore
+            (vol[:, :, z_idx].T, cam_vis[:, :, z_idx].T, f"Axial Plane (Z={z_idx})"),  # type: ignore
+            (vol[:, y_idx, :].T, cam_vis[:, y_idx, :].T, f"Coronal Plane (Y={y_idx})"),  # type: ignore
+            (vol[x_idx, :, :].T, cam_vis[x_idx, :, :].T, f"Sagittal Plane (X={x_idx})"),  # type: ignore
+        ]
+        im = None
+        for ax, (bg_sl, cam_sl, title) in zip(axes, planes): # type: ignore
+            ax.set_facecolor("#000000")
+            ax.imshow(bg_sl, cmap="gray", origin="lower")
+            im = ax.imshow(
+                np.ma.masked_where(bg_sl <= 0.05, cam_sl),  # type: ignore
+                cmap="jet",
+                alpha=alpha_val,
+                vmin=0.0,
+                vmax=1.0,
+                origin="lower",
+            )
+            ax.set_title(title, fontweight="bold", color="#FFFFFF", fontsize=9.8)
+            ax.set_xticks([])
+            ax.set_yticks([])
+
+        fig_m.subplots_adjust(left=0.02, right=0.90, top=0.86, bottom=0.06, wspace=0.08)
+        cax = fig_m.add_axes([0.92, 0.14, 0.018, 0.68]) # type: ignore
+        cbar = fig_m.colorbar(im, cax=cax) # type: ignore
+        cbar.set_label("3D Grad-CAM Saliency Intensity (Low -> High)", color="#F8FAFC", fontsize=9.2, fontweight="bold") # type: ignore
+        cbar.ax.yaxis.set_tick_params(color="#F8FAFC") # type: ignore
+        plt.setp(cbar.ax.get_yticklabels(), color="#F8FAFC") # type: ignore
+        st.pyplot(fig_m)
+        plt.close(fig_m)
 
     st.markdown(
         f"<div class='clinical-note'>"
-        f"<strong>Neuroanatomical Saliency &amp; Radiological Interpretation (3D Grad-CAM):</strong> "
+        f"<strong>Grad-CAM interpretation (research prototype):</strong> "
         f"Tri-planar MNI152 (1.5 mm isotropic) T1-weighted slices fused with <code>denseblock4</code> activations from "
-        f"3D DenseNet-121 highlight warm regions (<strong>red/yellow</strong>) contributing positively toward "
-        f"<strong>{FULL_CLASSES[pred_idx]}</strong>, anchored within brain-masked medial temporal and hippocampal regions "
-        f"(peak voxel at X={px}, Y={py}, Z={pz})."
+        f"3D DenseNet-121 highlight warm regions (<strong>bright / yellow</strong>) that contributed most to the score for "
+        f"<strong>{FULL_CLASSES[pred_idx]}</strong> (peak voxel at X={px}, Y={py}, Z={pz}). The map comes from a coarse "
+        f"4&times;4&times;4 feature grid, so it shows broad regions, not individual structures. No anatomical region is "
+        f"claimed until the atlas-overlap analysis (<code>scripts/explain.py</code>) has been run."
         f"</div>",
         unsafe_allow_html=True,
     )
@@ -719,7 +916,7 @@ else:
         f"<div class='synthesis-box'>"
         f"<strong>Integrated Diagnostic Conclusion for Subject {patient_id}:</strong> {summary_text} "
         f"Permutation SHAP quantifies how genetic susceptibility and cognitive reserve shift stage probabilities, "
-        f"while 3D Grad-CAM confirms neuroanatomical focus over brain-masked tissue."
+        f"while 3D Grad-CAM visualises where the model's attribution is concentrated (a model explanation, not a diagnosis)."
         f"</div>",
         unsafe_allow_html=True,
     )
